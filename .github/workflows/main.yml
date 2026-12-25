@@ -67,19 +67,61 @@ jobs:
             sed -i 's/jvmTarget = "1\.8"/jvmTarget = "17"/g' app/build.gradle
           fi
 
-      # خطوة جديدة: تنزيل مكتبات QEMU الجاهزة ودمجها
-      - name: تنزيل ودمج مكتبات QEMU الأصلية
+      - name: تنزيل مكتبات QEMU الجاهزة
+        run: |
+          mkdir -p qemu_libs
+          echo "جاري تنزيل حزمة QEMU 11.1.2..."
+          curl -L -o qemu_libs/qemu-11.1.2-arm64-v8a.tar.xz \
+            "https://github.com/xis3794/limbo-qemu/releases/download/qemu-11.1.2/qemu-11.1.2-arm64-v8a.tar.xz"
+          echo "جاري فك الضغط..."
+          tar -xJf qemu_libs/qemu-11.1.2-arm64-v8a.tar.xz -C qemu_libs/
+          ls -la qemu_libs/lib/
+
+      - name: دمج مكتبات QEMU في jniLibs
         working-directory: ${{ env.project_dir }}
         run: |
           mkdir -p app/src/main/jniLibs/arm64-v8a
-          echo "جاري تنزيل مكتبات QEMU الجاهزة..."
-          # تنزيل حزمة مكتبات QEMU 5.1.0 (تحتاج إلى التحقق من رابط التنزيل الفعلي من إصدارات xis3794/limbo-qemu)
-          # مثال على الرابط (يجب استبداله برابط الإصدار الفعلي):
-          # curl -L -o /tmp/qemu-libs.tar.xz "https://github.com/xis3794/limbo-qemu/releases/download/.../qemu-5.1.0-arm64-v8a.tar.xz"
-          # tar -xJf /tmp/qemu-libs.tar.xz -C /tmp/
-          # cp /tmp/lib/*.so app/src/main/jniLibs/arm64-v8a/
-          echo "يرجى استبدال الرابط أعلاه برابط التنزيل الفعلي من إصدارات xis3794/limbo-qemu"
-          echo "ثم إلغاء تعليق أوامر curl/tar/cp"
+          cp ../../qemu_libs/lib/*.so app/src/main/jniLibs/arm64-v8a/
+          ls -la app/src/main/jniLibs/arm64-v8a/
+
+      - name: إضافة تحميل المكتبات إلى الكلاس الرئيسي تلقائياً
+        working-directory: ${{ env.project_dir }}
+        run: |
+          MAIN_ACTIVITY=""
+          for f in $(find app/src/main/java -name "MainActivity.java" -o -name "MainActivity.kt" 2>/dev/null); do
+            if [ -f "$f" ]; then
+              MAIN_ACTIVITY="$f"
+              break
+            fi
+          done
+
+          if [ -n "$MAIN_ACTIVITY" ]; then
+            echo "تم العثور على MainActivity: $MAIN_ACTIVITY"
+            if [[ "$MAIN_ACTIVITY" == *.kt ]]; then
+              # Kotlin
+              if ! grep -q "loadLibrary(\"qemu-system-x86_64\")" "$MAIN_ACTIVITY"; then
+                sed -i 's/class MainActivity/class MainActivity {\n    companion object {\n        init {\n            System.loadLibrary("pcre2-8")\n            System.loadLibrary("intl")\n            System.loadLibrary("glib-2.0")\n            System.loadLibrary("qemu-system-x86_64")\n        }\n    }\n/' "$MAIN_ACTIVITY"
+                echo "تمت إضافة تحميل المكتبات إلى MainActivity.kt"
+              fi
+            else
+              # Java
+              if ! grep -q "loadLibrary(\"qemu-system-x86_64\")" "$MAIN_ACTIVITY"; then
+                sed -i 's/class MainActivity/class MainActivity {\n    static {\n        System.loadLibrary("pcre2-8");\n        System.loadLibrary("intl");\n        System.loadLibrary("glib-2.0");\n        System.loadLibrary("qemu-system-x86_64");\n    }\n/' "$MAIN_ACTIVITY"
+                echo "تمت إضافة تحميل المكتبات إلى MainActivity.java"
+              fi
+            fi
+          else
+            echo "تحذير: لم يتم العثور على MainActivity، سيتم تخطي التحميل التلقائي."
+          fi
+
+      - name: إضافة useLegacyPackaging إلى build.gradle
+        working-directory: ${{ env.project_dir }}
+        run: |
+          if [ -f "app/build.gradle.kts" ]; then
+            sed -i 's/android {/android {\n    packagingOptions {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }/' app/build.gradle.kts
+          elif [ -f "app/build.gradle" ]; then
+            sed -i 's/android {/android {\n    packagingOptions {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }/' app/build.gradle
+          fi
 
       - name: توليد أو إصلاح Gradle Wrapper
         working-directory: ${{ env.project_dir }}
