@@ -157,6 +157,20 @@ jobs:
           fi
           find . -name "gradle.properties" -type f -exec sed -i '/android.enableBuildCache/d' {} \;
 
+      - name: 9.4 Add compileSdk and targetSdk Automatically
+        working-directory: limbo-engine
+        run: |
+          GRADLE_FILE="limbo-android-x86/build.gradle"
+          if [ -f "$GRADLE_FILE" ]; then
+            if ! grep -q "compileSdk" "$GRADLE_FILE"; then
+              sed -i 's/android {/android {\n    compileSdk 35\n    buildToolsVersion "35.0.0"/' "$GRADLE_FILE"
+            fi
+            if ! grep -q "targetSdk" "$GRADLE_FILE"; then
+              sed -i 's/defaultConfig {/defaultConfig {\n        minSdk 21\n        targetSdk 35/' "$GRADLE_FILE"
+            fi
+            echo "SDK settings added successfully"
+          fi
+
       - name: 9.5 Generate Gradle Wrapper
         working-directory: limbo-engine
         run: |
