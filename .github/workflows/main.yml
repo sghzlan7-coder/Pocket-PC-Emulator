@@ -1,4 +1,4 @@
-name: بناء محاكي PocketPC (APK آمن ومتوافق)
+name: بناء محاكي PocketPC مع دمج مكتبات QEMU
 
 on:
   push:
@@ -56,19 +56,30 @@ jobs:
           fi
           echo "project_dir=$PROJECT_DIR" >> $GITHUB_ENV
 
-      # الطريقة الأكثر أماناً: استخدام Java Toolchain لتوحيد الإصدارات تلقائياً
-      - name: إصلاح توافق Java و Kotlin باستخدام Toolchain
+      - name: إصلاح توافق Java و Kotlin تلقائياً
         working-directory: ${{ env.project_dir }}
         run: |
           if [ -f "app/build.gradle.kts" ]; then
-            # إضافة Java Toolchain في بداية الملف (بعد plugins)
             sed -i '0,/^android {/s//java {\n    toolchain {\n        languageVersion = JavaLanguageVersion.of(17)\n    }\n}\n\nandroid {/' app/build.gradle.kts
-            # التأكد من أن Kotlin يستخدم نفس الإصدار
             sed -i 's/jvmTarget = "1\.8"/jvmTarget = "17"/g' app/build.gradle.kts
           elif [ -f "app/build.gradle" ]; then
             sed -i '0,/^android {/s//java {\n    toolchain {\n        languageVersion = JavaLanguageVersion.of(17)\n    }\n}\n\nandroid {/' app/build.gradle
             sed -i 's/jvmTarget = "1\.8"/jvmTarget = "17"/g' app/build.gradle
           fi
+
+      # خطوة جديدة: تنزيل مكتبات QEMU الجاهزة ودمجها
+      - name: تنزيل ودمج مكتبات QEMU الأصلية
+        working-directory: ${{ env.project_dir }}
+        run: |
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          echo "جاري تنزيل مكتبات QEMU الجاهزة..."
+          # تنزيل حزمة مكتبات QEMU 5.1.0 (تحتاج إلى التحقق من رابط التنزيل الفعلي من إصدارات xis3794/limbo-qemu)
+          # مثال على الرابط (يجب استبداله برابط الإصدار الفعلي):
+          # curl -L -o /tmp/qemu-libs.tar.xz "https://github.com/xis3794/limbo-qemu/releases/download/.../qemu-5.1.0-arm64-v8a.tar.xz"
+          # tar -xJf /tmp/qemu-libs.tar.xz -C /tmp/
+          # cp /tmp/lib/*.so app/src/main/jniLibs/arm64-v8a/
+          echo "يرجى استبدال الرابط أعلاه برابط التنزيل الفعلي من إصدارات xis3794/limbo-qemu"
+          echo "ثم إلغاء تعليق أوامر curl/tar/cp"
 
       - name: توليد أو إصلاح Gradle Wrapper
         working-directory: ${{ env.project_dir }}
