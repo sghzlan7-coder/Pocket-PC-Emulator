@@ -57,35 +57,18 @@ jobs:
           echo "project_dir=$PROJECT_DIR" >> $GITHUB_ENV
           echo "مجلد المشروع: $PROJECT_DIR"
 
-      # الإصلاح التلقائي الآمن: توحيد Java و Kotlin على الإصدار 17 بدون تعديل يدوي
       - name: إصلاح توافق Java و Kotlin تلقائياً
         working-directory: ${{ env.project_dir }}
         run: |
-          APP_GRADLE="app/build.gradle.kts"
-          if [ -f "$APP_GRADLE" ]; then
-            echo "جاري تحديث app/build.gradle.kts لضبط الإصدار 17..."
-            python3 -c '
-import re
-with open("app/build.gradle.kts", "r") as f:
-    content = f.read()
-
-# استبدال إعدادات Java و Kotlin لتكون 17
-content = re.sub(r"JavaVersion\.VERSION_1_8", "JavaVersion.VERSION_17", content)
-content = re.sub(r"jvmTarget\s*=\s*\"1\.8\"", "jvmTarget = \"17\"", content)
-content = re.sub(r"jvmTarget\s*=\s*\"17\"", "jvmTarget = \"17\"", content)
-
-# إذا لم تكن كتلة kotlinOptions موجودة، نضيفها
-if "kotlinOptions" not in content:
-    content = content.replace("compileOptions {", "kotlinOptions { jvmTarget = \"17\" }\n    compileOptions {")
-
-with open("app/build.gradle.kts", "w") as f:
-    f.write(content)
-'
-          else
-            echo "ملف build.gradle.kts غير موجود في app/، جاري البحث في المجلد الرئيسي..."
-            if [ -f "build.gradle.kts" ]; then
-              sed -i 's/JavaVersion\.VERSION_1_8/JavaVersion.VERSION_17/g' build.gradle.kts
+          if [ -f "app/build.gradle.kts" ]; then
+            sed -i 's/JavaVersion\.VERSION_1_8/JavaVersion.VERSION_17/g' app/build.gradle.kts
+            sed -i 's/jvmTarget = "1\.8"/jvmTarget = "17"/g' app/build.gradle.kts
+            if ! grep -q "kotlinOptions" app/build.gradle.kts; then
+              sed -i 's/compileOptions {/kotlinOptions { jvmTarget = "17" }\n    compileOptions {/' app/build.gradle.kts
             fi
+          elif [ -f "app/build.gradle" ]; then
+            sed -i 's/JavaVersion\.VERSION_1_8/JavaVersion.VERSION_17/g' app/build.gradle
+            sed -i 's/jvmTarget = "1\.8"/jvmTarget = "17"/g' app/build.gradle
           fi
 
       - name: توليد أو إصلاح Gradle Wrapper
@@ -98,7 +81,6 @@ with open("app/build.gradle.kts", "w") as f:
           fi
           chmod +x gradlew
 
-      # البناء بشكل آمن بدون تجاهل الفحوصات
       - name: بناء ملف APK (Debug)
         working-directory: ${{ env.project_dir }}
         run: ./gradlew assembleDebug --no-daemon
