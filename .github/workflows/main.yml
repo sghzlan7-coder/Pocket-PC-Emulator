@@ -1,4 +1,4 @@
-name: استخراج وبناء تطبيق أندرويد (APK)
+name: بناء محاكي PocketPC (APK آمن ومتوافق)
 
 on:
   push:
@@ -26,8 +26,7 @@ jobs:
       - name: تثبيت حزم Android SDK المطلوبة
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      # ترقية Gradle إلى 8.9 لحل مشكلة عدم التوافق
-      - name: إعداد Gradle
+      - name: إعداد Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -41,7 +40,6 @@ jobs:
             exit 1
           fi
           echo "zip_file=$ZIP_FILE" >> $GITHUB_ENV
-          echo "تم العثور على الملف: $ZIP_FILE"
 
       - name: استخراج أرشيف المشروع
         run: |
@@ -53,25 +51,55 @@ jobs:
         run: |
           PROJECT_DIR=$(dirname "$(find extracted -name 'settings.gradle' -o -name 'settings.gradle.kts' | head -n 1)")
           if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "." ]; then
-            echo "خطأ: لم يتم العثور على مشروع أندرويد (ملف settings.gradle غير موجود)"
+            echo "خطأ: لم يتم العثور على مشروع أندرويد"
             exit 1
           fi
           echo "project_dir=$PROJECT_DIR" >> $GITHUB_ENV
           echo "مجلد المشروع: $PROJECT_DIR"
 
+      # الإصلاح التلقائي الآمن: توحيد Java و Kotlin على الإصدار 17 بدون تعديل يدوي
+      - name: إصلاح توافق Java و Kotlin تلقائياً
+        working-directory: ${{ env.project_dir }}
+        run: |
+          APP_GRADLE="app/build.gradle.kts"
+          if [ -f "$APP_GRADLE" ]; then
+            echo "جاري تحديث app/build.gradle.kts لضبط الإصدار 17..."
+            python3 -c '
+import re
+with open("app/build.gradle.kts", "r") as f:
+    content = f.read()
+
+# استبدال إعدادات Java و Kotlin لتكون 17
+content = re.sub(r"JavaVersion\.VERSION_1_8", "JavaVersion.VERSION_17", content)
+content = re.sub(r"jvmTarget\s*=\s*\"1\.8\"", "jvmTarget = \"17\"", content)
+content = re.sub(r"jvmTarget\s*=\s*\"17\"", "jvmTarget = \"17\"", content)
+
+# إذا لم تكن كتلة kotlinOptions موجودة، نضيفها
+if "kotlinOptions" not in content:
+    content = content.replace("compileOptions {", "kotlinOptions { jvmTarget = \"17\" }\n    compileOptions {")
+
+with open("app/build.gradle.kts", "w") as f:
+    f.write(content)
+'
+          else
+            echo "ملف build.gradle.kts غير موجود في app/، جاري البحث في المجلد الرئيسي..."
+            if [ -f "build.gradle.kts" ]; then
+              sed -i 's/JavaVersion\.VERSION_1_8/JavaVersion.VERSION_17/g' build.gradle.kts
+            fi
+          fi
+
       - name: توليد أو إصلاح Gradle Wrapper
         working-directory: ${{ env.project_dir }}
         run: |
           if [ ! -f "gradlew" ]; then
-            echo "ملف gradlew غير موجود، جاري توليده..."
             gradle wrapper
           else
-            echo "ملف gradlew موجود، جاري إصلاح نهايات الأسطر..."
             sed -i 's/\r$//' gradlew
           fi
           chmod +x gradlew
 
-      - name: بناء ملف APK (إصدار Debug)
+      # البناء بشكل آمن بدون تجاهل الفحوصات
+      - name: بناء ملف APK (Debug)
         working-directory: ${{ env.project_dir }}
         run: ./gradlew assembleDebug --no-daemon
 
@@ -80,19 +108,18 @@ jobs:
           mkdir -p output
           find "${{ env.project_dir }}" -name "*.apk" -path "*/debug/*" -exec cp {} output/ \;
           if [ -z "$(ls -A output)" ]; then
-            echo "خطأ: لم يتم العثور على ملف APK بعد البناء"
+            echo "خطأ: لم يتم العثور على APK بعد البناء"
             exit 1
           fi
           ls -la output/
 
-      # خطوة إضافية: ضغط الناتج في ZIP ورفعه
       - name: ضغط الملفات في ZIP
         run: |
           cd output
           zip -r ../PocketPCEmulator_Debug_APK.zip .
           cd ..
 
-      - name: رفع ملف APK النهائي
+      - name: رفع ملف APK
         uses: actions/upload-artifact@v4
         with:
           name: debug-apk
