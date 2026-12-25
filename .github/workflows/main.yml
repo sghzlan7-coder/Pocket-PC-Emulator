@@ -145,21 +145,29 @@ jobs:
         run: |
           GRADLE_FILE="limbo-android-x86/build.gradle"
           if [ -f "$GRADLE_FILE" ]; then
-            # ضبط Java 17
             sed -i 's/sourceCompatibility = .*/sourceCompatibility = JavaVersion.VERSION_17/' "$GRADLE_FILE"
             sed -i 's/targetCompatibility = .*/targetCompatibility = JavaVersion.VERSION_17/' "$GRADLE_FILE"
             sed -i 's/jvmTarget = .*/jvmTarget = "17"/' "$GRADLE_FILE"
             
-            # إضافة useLegacyPackaging لضمان استخراج المكتبات
             if ! grep -q "useLegacyPackaging" "$GRADLE_FILE"; then
               sed -i 's/android {/android {\n    packagingOptions {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }/' "$GRADLE_FILE"
             fi
           fi
 
+      # الخطوة الجديدة الحاسمة: توليد gradlew إذا لم يكن موجوداً
+      - name: 9.5 توليد Gradle Wrapper تلقائياً
+        working-directory: limbo-engine
+        run: |
+          if [ ! -f ./gradlew ]; then
+            echo "gradlew غير موجود، جاري توليده..."
+            gradle wrapper --gradle-version 8.9
+          fi
+          chmod +x ./gradlew
+          echo "تم تجهيز gradlew بنجاح"
+
       - name: 10. بناء ملف APK (Debug)
         working-directory: limbo-engine
         run: |
-          chmod +x gradlew
           ./gradlew :limbo-android-x86:assembleDebug --no-daemon
 
       - name: 11. جمع APK الناتج
