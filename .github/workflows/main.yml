@@ -15,11 +15,17 @@ jobs:
           repository: xis3794/limbo
           path: limbo-engine
 
-      - name: 2. إعداد Java 17
+      - name: 2. إعداد Java 17 (لتشغيل Gradle)
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
+
+      - name: 2.5 إعداد Java 8 (لتجميع الكود القديم)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '8'
 
       - name: 3. إعداد Android SDK
         uses: android-actions/setup-android@v4
@@ -131,7 +137,7 @@ jobs:
 
           echo "تم إنشاء الواجهة المخصصة بنجاح"
 
-      - name: 9. ضبط إعدادات Gradle (Java 17 + دمج المكتبات + AGP)
+      - name: 9. ضبط إعدادات Gradle (Java 8 + دمج المكتبات + AGP)
         working-directory: limbo-engine
         run: |
           if [ -f "build.gradle" ]; then
@@ -140,9 +146,9 @@ jobs:
 
           GRADLE_FILE="limbo-android-x86/build.gradle"
           if [ -f "$GRADLE_FILE" ]; then
-            sed -i 's/sourceCompatibility = .*/sourceCompatibility = JavaVersion.VERSION_17/' "$GRADLE_FILE"
-            sed -i 's/targetCompatibility = .*/targetCompatibility = JavaVersion.VERSION_17/' "$GRADLE_FILE"
-            sed -i 's/jvmTarget = .*/jvmTarget = "17"/' "$GRADLE_FILE"
+            sed -i 's/sourceCompatibility = .*/sourceCompatibility = JavaVersion.VERSION_1_8/' "$GRADLE_FILE"
+            sed -i 's/targetCompatibility = .*/targetCompatibility = JavaVersion.VERSION_1_8/' "$GRADLE_FILE"
+            sed -i 's/jvmTarget = .*/jvmTarget = "1.8"/' "$GRADLE_FILE"
             
             if ! grep -q "useLegacyPackaging" "$GRADLE_FILE"; then
               sed -i 's/android {/android {\n    packagingOptions {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }/' "$GRADLE_FILE"
