@@ -1,143 +1,79 @@
-
-name: Pocket PC Emulator - ZIP Build
+name: استخراج وبناء تطبيق أندرويد (APK)
 
 on:
-  workflow_dispatch:
   push:
-    paths:
-      - '*.zip'
-      - '.github/workflows/build.yml'
-
-permissions:
-  contents: read
+    branches: [ main, master ]
+  workflow_dispatch:
 
 jobs:
   build:
-    name: Extract and Build Android APK
-    runs-on: ubuntu-22.04
-    timeout-minutes: 120
-
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: سحب الكود من المستودع
         uses: actions/checkout@v4
 
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            unzip zip git cmake ninja-build \
-            build-essential python3 pkg-config \
-            libssl-dev
-
-      - name: Set up Java 17
+      - name: إعداد Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # الإصلاح الأساسي: تحديد platform-tools فقط لتجنب حزمة tools المحذوفة
+      - name: إعداد Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
 
-      - name: Install Android SDK packages
+      - name: تثبيت حزم Android SDK المطلوبة
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: البحث عن ملف ZIP المرفوع
+        id: find_zip
         run: |
-          sdkmanager "platform-tools"
-          sdkmanager "platforms;android-35"
-          sdkmanager "build-tools;35.0.0"
-          yes | sdkmanager --licenses
-
-      - name: Find uploaded ZIP
-        id: archive
-        run: |
-          ZIP=$(find . -maxdepth 1 -type f \
-            -iname '*.zip' | head -n 1)
-
-          if [ -z "$ZIP" ]; then
-            echo "ERROR: No ZIP file found"
+          ZIP_FILE=$(ls *.zip 2>/dev/null | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "خطأ: لم يتم العثور على ملف ZIP في جذر المستودع"
             exit 1
           fi
+          echo "zip_file=$ZIP_FILE" >> $GITHUB_ENV
+          echo "تم العثور على الملف: $ZIP_FILE"
 
-          echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
-          echo "Selected archive: $ZIP"
-
-      - name: Extract project archive
+      - name: استخراج أرشيف المشروع
         run: |
           mkdir -p extracted
-          unzip -o "${{ steps.archive.outputs.zip }}" \
-            -d extracted
+          unzip -q "${{ env.zip_file }}" -d extracted
 
-          echo "Extracted files:"
-          find extracted -maxdepth 4 -type f | head -200
-
-      - name: Locate Android project
-        id: project
+      - name: تحديد موقع مشروع أندرويد
+        id: find_project
         run: |
-          PROJECT=$(find extracted -name settings.gradle \
-            -o -name settings.gradle.kts \
-            | head -n 1 | xargs dirname)
-
-          if [ -z "$PROJECT" ]; then
-            echo "ERROR: Android Gradle project not found"
+          PROJECT_DIR=$(dirname "$(find extracted -name 'settings.gradle' -o -name 'settings.gradle.kts' | head -n 1)")
+          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "." ]; then
+            echo "خطأ: لم يتم العثور على مشروع أندرويد (ملف settings.gradle غير موجود)"
             exit 1
           fi
+          echo "project_dir=$PROJECT_DIR" >> $GITHUB_ENV
+          echo "مجلد المشروع: $PROJECT_DIR"
 
-          echo "dir=$PROJECT" >> "$GITHUB_OUTPUT"
-          echo "Project directory: $PROJECT"
+      - name: منح صلاحية التنفيذ لـ gradlew
+        run: chmod +x "${{ env.project_dir }}/gradlew"
 
-      - name: Build native engines if configured
-        working-directory: ${{ steps.project.outputs.dir }}
-        run: |
-          set +e
+      - name: بناء ملف APK (إصدار Debug)
+        working-directory: ${{ env.project_dir }}
+        run: ./gradlew assembleDebug --no-daemon
 
-          if [ -f scripts/build-native.sh ]; then
-            chmod +x scripts/build-native.sh
-            bash scripts/build-native.sh
-          elif [ -f native/build.sh ]; then
-            chmod +x native/build.sh
-            bash native/build.sh
-          else
-            echo "No native engine build script found."
-            echo "Continuing with Android project build."
-          fi
-
-      - name: Build Debug APK
-        working-directory: ${{ steps.project.outputs.dir }}
-        run: |
-          if [ -f gradlew ]; then
-            chmod +x gradlew
-            ./gradlew assembleDebug \
-              --stacktrace --no-daemon
-          else
-            gradle assembleDebug \
-              --stacktrace --no-daemon
-          fi
-
-      - name: Collect APK and reports
-        if: always()
+      - name: جمع ملف APK والتقارير
         run: |
           mkdir -p output
-          find extracted -type f \
-            \( -name '*.apk' -o -name '*.aab' \) \
-            -exec cp {} output/ \;
-          find extracted -type f \
-            -path '*/build/reports/*' \
-            | head -100 > output/build-reports.txt || true
+          find "${{ env.project_dir }}" -name "*.apk" -path "*/debug/*" -exec cp {} output/ \;
+          if [ -z "$(ls -A output)" ]; then
+            echo "خطأ: لم يتم العثور على ملف APK بعد البناء"
+            exit 1
+          fi
+          ls -la output/
 
-      - name: Upload APK
-        if: success()
+      - name: رفع ملف APK النهائي
         uses: actions/upload-artifact@v4
         with:
-          name: Pocket-PC-Emulator-APK
+          name: debug-apk
           path: output/*.apk
           if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload diagnostic reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Pocket-PC-Build-Logs
-          path: |
-            output/build-reports.txt
-            extracted/**/build/reports/**
-          if-no-files-found: ignore
-          retention-days: 14
