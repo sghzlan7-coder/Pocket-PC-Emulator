@@ -84,22 +84,66 @@ jobs:
           cp ../../qemu_libs/lib/*.so app/src/main/jniLibs/arm64-v8a/
           ls -la app/src/main/jniLibs/arm64-v8a/
 
+      # تعديل آمن باستخدام Python بدلاً من sed
       - name: إضافة تحميل المكتبات إلى الكلاس الرئيسي تلقائياً
         working-directory: ${{ env.project_dir }}
         run: |
-          MAIN_ACTIVITY=$(find app/src/main/java -name "MainActivity.java" -o -name "MainActivity.kt" 2>/dev/null | head -n 1)
-          if [ -n "$MAIN_ACTIVITY" ]; then
-            echo "تم العثور على MainActivity: $MAIN_ACTIVITY"
-            if [[ "$MAIN_ACTIVITY" == *.kt ]]; then
-              if ! grep -q 'loadLibrary("qemu-system-x86_64")' "$MAIN_ACTIVITY"; then
-                sed -i 's/class MainActivity/class MainActivity {\n    companion object {\n        init {\n            System.loadLibrary("pcre2-8")\n            System.loadLibrary("intl")\n            System.loadLibrary("glib-2.0")\n            System.loadLibrary("qemu-system-x86_64")\n        }\n    }\n/' "$MAIN_ACTIVITY"
-              fi
-            else
-              if ! grep -q 'loadLibrary("qemu-system-x86_64")' "$MAIN_ACTIVITY"; then
-                sed -i 's/class MainActivity/class MainActivity {\n    static {\n        System.loadLibrary("pcre2-8");\n        System.loadLibrary("intl");\n        System.loadLibrary("glib-2.0");\n        System.loadLibrary("qemu-system-x86_64");\n    }\n/' "$MAIN_ACTIVITY"
-              fi
-            fi
-          fi
+          python3 << 'PYEOF'
+          import os, re
+
+          main_activity = None
+          for root, dirs, files in os.walk("app/src/main/java"):
+              for f in files:
+                  if f == "MainActivity.java" or f == "MainActivity.kt":
+                      main_activity = os.path.join(root, f)
+                      break
+              if main_activity:
+                  break
+
+          if not main_activity:
+              print("تحذير: لم يتم العثور على MainActivity")
+              exit(0)
+
+          print(f"تم العثور على: {main_activity}")
+
+          with open(main_activity, "r", encoding="utf-8") as f:
+              content = f.read()
+
+          if "loadLibrary" in content and "qemu-system-x86_64" in content:
+              print("المكتبات محملة مسبقاً، تخطي التعديل")
+              exit(0)
+
+          libs = ["pcre2-8", "intl", "glib-2.0", "qemu-system-x86_64"]
+
+          if main_activity.endswith(".kt"):
+              load_block = "\n    companion object {\n        init {\n"
+              for lib in libs:
+                  load_block += f'            System.loadLibrary("{lib}")\n'
+              load_block += "        }\n    }\n"
+
+              # إدراج بعد سطر class MainActivity ... {
+              pattern = r"(class\s+MainActivity[^{]*\{)"
+              replacement = r"\1" + load_block
+              new_content = re.sub(pattern, replacement, content, count=1)
+          else:
+              load_block = "\n    static {\n"
+              for lib in libs:
+                  load_block += f'        System.loadLibrary("{lib}");\n'
+              load_block += "    }\n"
+
+              pattern = r"(class\s+MainActivity[^{]*\{)"
+              replacement = r"\1" + load_block
+              new_content = re.sub(pattern, replacement, content, count=1)
+
+          if new_content == content:
+              print("تحذير: لم يتم العثور على نمط class MainActivity، قد يكون التنسيق مختلفاً")
+              exit(1)
+
+          with open(main_activity, "w", encoding="utf-8") as f:
+              f.write(new_content)
+
+          print("تمت إضافة تحميل المكتبات بنجاح")
+          PYEOF
 
       - name: إضافة useLegacyPackaging إلى build.gradle
         working-directory: ${{ env.project_dir }}
