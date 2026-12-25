@@ -1,4 +1,4 @@
-name: بناء محاكي QEMU بواجهة مخصصة
+name: بناء تطبيق المحاكي المخصص بمحرك Limbo (كل شيء مدمج)
 
 on:
   push:
@@ -9,40 +9,41 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: سحب كود المحرك من Limbo
+      - name: 1. سحب كود محرك Limbo الرسمي
         uses: actions/checkout@v4
         with:
           repository: xis3794/limbo
           path: limbo-engine
 
-      - name: إعداد Java 17
+      - name: 2. إعداد Java 17
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: إعداد Android SDK
+      - name: 3. إعداد Android SDK
         uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools'
 
-      - name: تثبيت حزم Android SDK
+      - name: 4. تثبيت حزم Android SDK المطلوبة
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - name: إعداد Gradle 8.9
+      - name: 5. إعداد Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: تنزيل مكتبات QEMU الجاهزة
+      - name: 6. تنزيل مكتبات QEMU الجاهزة وفك ضغطها
         run: |
           mkdir -p qemu_libs
+          echo "تنزيل حزمة QEMU 11.1.2..."
           curl -L -o qemu_libs/qemu-11.1.2-arm64-v8a.tar.xz \
             "https://github.com/xis3794/limbo-qemu/releases/download/qemu-11.1.2/qemu-11.1.2-arm64-v8a.tar.xz"
           tar -xJf qemu_libs/qemu-11.1.2-arm64-v8a.tar.xz -C qemu_libs/
           ls -la qemu_libs/lib/
 
-      - name: دمج مكتبات QEMU في المحرك
+      - name: 7. دمج مكتبات QEMU في مشروع المحرك
         working-directory: limbo-engine
         run: |
           mkdir -p limbo-android-lib/src/main/jniLibs/arm64-v8a
@@ -52,31 +53,137 @@ jobs:
             cp ../qemu_libs/lib/*.so limbo-android-x86/src/main/jniLibs/arm64-v8a/
           fi
 
-      # إذا كنت تريد استبدال الواجهة بواجهتك، ضع ملفاتك في مجلد custom_ui في مستودعك
-      - name: استبدال الواجهة بواجهتك المخصصة (اختياري)
+      - name: 8. كتابة وإنشاء واجهتك المخصصة بالكامل تلقائياً
         working-directory: limbo-engine
         run: |
-          if [ -d "../custom_ui" ]; then
-            cp -r ../custom_ui/* limbo-android-x86/src/main/
-            echo "تم استبدال الواجهة"
-          else
-            echo "لم يتم العثور على مجلد custom_ui، سيتم استخدام واجهة Limbo الافتراضية"
+          TARGET_DIR="limbo-android-x86/src/main"
+          
+          # 1. كتابة ملف AndroidManifest.xml
+          mkdir -p "$TARGET_DIR"
+          cat > "$TARGET_DIR/AndroidManifest.xml" << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="com.custom.emulator">
+              
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+              
+              <application
+                  android:allowBackup="true"
+                  android:label="Custom QEMU Emulator"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          # 2. كتابة ملف الواجهة activity_main.xml
+          mkdir -p "$TARGET_DIR/res/layout"
+          cat > "$TARGET_DIR/res/layout/activity_main.xml" << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:orientation="vertical"
+              android:gravity="center"
+              android:padding="24dp">
+
+              <TextView
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:text="مرحباً بك في المحاكي المخصص"
+                  android:textSize="22sp"
+                  android:layout_marginBottom="24dp"/>
+
+              <Button
+                  android:id="@+id/btn_start"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:text="بدء تشغيل المحاكي (QEMU)"
+                  android:padding="12dp"/>
+          </LinearLayout>
+          EOF
+
+          # 3. كتابة كلاس MainActivity.kt لربط الواجهة بمحرك Limbo
+          mkdir -p "$TARGET_DIR/java/com/custom/emulator"
+          cat > "$TARGET_DIR/java/com/custom/emulator/MainActivity.kt" << 'EOF'
+          package com.custom.emulator
+
+          import android.app.Activity
+          import android.content.Intent
+          import android.os.Bundle
+          import android.widget.Button
+          import limbo.emulator.JNIView
+
+          class MainActivity : Activity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContentView(R.layout.activity_main)
+
+                  val startButton = findViewById<Button>(R.id.btn_start)
+                  startButton.setOnClickListener {
+                      // الانتقال إلى شاشة QEMU الخاصة بمحرك Limbo
+                      val intent = Intent(this, JNIView::class.java)
+                      startActivity(intent)
+                  }
+              }
+          }
+          EOF
+
+          echo "تم إنشاء الواجهة المخصصة بنجاح"
+
+      - name: 9. ضبط إعدادات Gradle (Java 17 + دمج المكتبات)
+        working-directory: limbo-engine
+        run: |
+          GRADLE_FILE="limbo-android-x86/build.gradle"
+          if [ -f "$GRADLE_FILE" ]; then
+            # ضبط Java 17
+            sed -i 's/sourceCompatibility = .*/sourceCompatibility = JavaVersion.VERSION_17/' "$GRADLE_FILE"
+            sed -i 's/targetCompatibility = .*/targetCompatibility = JavaVersion.VERSION_17/' "$GRADLE_FILE"
+            sed -i 's/jvmTarget = .*/jvmTarget = "17"/' "$GRADLE_FILE"
+            
+            # إضافة useLegacyPackaging لضمان استخراج المكتبات
+            if ! grep -q "useLegacyPackaging" "$GRADLE_FILE"; then
+              sed -i 's/android {/android {\n    packagingOptions {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }/' "$GRADLE_FILE"
+            fi
           fi
 
-      - name: بناء APK (Debug)
+      - name: 10. بناء ملف APK (Debug)
         working-directory: limbo-engine
         run: |
+          chmod +x gradlew
           ./gradlew :limbo-android-x86:assembleDebug --no-daemon
 
-      - name: جمع APK
+      - name: 11. جمع APK الناتج
         run: |
           mkdir -p output
           find limbo-engine -name "*.apk" -path "*/debug/*" -exec cp {} output/ \;
           ls -la output/
 
-      - name: رفع APK
+      - name: 12. ضغط APK في ملف ZIP
+        run: |
+          cd output
+          zip -r ../CustomEmulator_Debug_APK.zip .
+          cd ..
+
+      - name: 13. رفع ملف APK
         uses: actions/upload-artifact@v4
         with:
           name: custom-emulator-debug-apk
           path: output/*.apk
+          if-no-files-found: error
+
+      - name: 14. رفع الملف المضغوط ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: custom-emulator-debug-zip
+          path: CustomEmulator_Debug_APK.zip
           if-no-files-found: error
