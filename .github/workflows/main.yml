@@ -29,10 +29,10 @@ jobs:
       - name: 4. تثبيت حزم Android SDK المطلوبة
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - name: 5. إعداد Gradle 8.9
+      - name: 5. إعداد Gradle 7.4.2 (متوافق مع AGP القديم)
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '7.4.2'
 
       - name: 6. تنزيل مكتبات QEMU الجاهزة وفك ضغطها
         run: |
@@ -140,9 +140,15 @@ jobs:
 
           echo "تم إنشاء الواجهة المخصصة بنجاح"
 
-      - name: 9. ضبط إعدادات Gradle (Java 17 + دمج المكتبات)
+      - name: 9. ضبط إعدادات Gradle (Java 17 + دمج المكتبات + AGP)
         working-directory: limbo-engine
         run: |
+          # تحديث AGP في ملف build.gradle الرئيسي ليتوافق مع Gradle 7.4.2
+          if [ -f "build.gradle" ]; then
+            sed -i "s|com.android.tools.build:gradle:[0-9.]*|com.android.tools.build:gradle:7.1.0|g" build.gradle
+          fi
+
+          # ضبط إعدادات المشروع الفرعي x86
           GRADLE_FILE="limbo-android-x86/build.gradle"
           if [ -f "$GRADLE_FILE" ]; then
             sed -i 's/sourceCompatibility = .*/sourceCompatibility = JavaVersion.VERSION_17/' "$GRADLE_FILE"
@@ -154,13 +160,12 @@ jobs:
             fi
           fi
 
-      # الخطوة الجديدة الحاسمة: توليد gradlew إذا لم يكن موجوداً
       - name: 9.5 توليد Gradle Wrapper تلقائياً
         working-directory: limbo-engine
         run: |
           if [ ! -f ./gradlew ]; then
             echo "gradlew غير موجود، جاري توليده..."
-            gradle wrapper --gradle-version 8.9
+            gradle wrapper --gradle-version 7.4.2
           fi
           chmod +x ./gradlew
           echo "تم تجهيز gradlew بنجاح"
