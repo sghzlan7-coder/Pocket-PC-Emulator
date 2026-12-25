@@ -29,10 +29,10 @@ jobs:
       - name: 4. Install Android SDK Packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - name: 5. Setup Gradle 7.4.2
+      - name: 5. Setup Gradle 6.9.4
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '7.4.2'
+          gradle-version: '6.9.4'
 
       - name: 6. Download QEMU Libraries
         run: |
@@ -131,11 +131,11 @@ jobs:
 
           echo "Custom UI created successfully"
 
-      - name: 9. Configure Gradle Settings
+      - name: 9. Configure Gradle Settings (AGP 4.1.1)
         working-directory: limbo-engine
         run: |
           if [ -f "build.gradle" ]; then
-            sed -i "s|com.android.tools.build:gradle:[0-9.]*|com.android.tools.build:gradle:7.1.0|g" build.gradle
+            sed -i "s|com.android.tools.build:gradle:[0-9.]*|com.android.tools.build:gradle:4.1.1|g" build.gradle
           fi
 
           GRADLE_FILE="limbo-android-x86/build.gradle"
@@ -161,7 +161,7 @@ jobs:
         working-directory: limbo-engine
         run: |
           if [ ! -f ./gradlew ]; then
-            gradle wrapper --gradle-version 7.4.2
+            gradle wrapper --gradle-version 6.9.4
           fi
           chmod +x ./gradlew
 
