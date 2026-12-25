@@ -55,19 +55,18 @@ jobs:
             exit 1
           fi
           echo "project_dir=$PROJECT_DIR" >> $GITHUB_ENV
-          echo "مجلد المشروع: $PROJECT_DIR"
 
-      - name: إصلاح توافق Java و Kotlin تلقائياً
+      # الطريقة الأكثر أماناً: استخدام Java Toolchain لتوحيد الإصدارات تلقائياً
+      - name: إصلاح توافق Java و Kotlin باستخدام Toolchain
         working-directory: ${{ env.project_dir }}
         run: |
           if [ -f "app/build.gradle.kts" ]; then
-            sed -i 's/JavaVersion\.VERSION_1_8/JavaVersion.VERSION_17/g' app/build.gradle.kts
+            # إضافة Java Toolchain في بداية الملف (بعد plugins)
+            sed -i '0,/^android {/s//java {\n    toolchain {\n        languageVersion = JavaLanguageVersion.of(17)\n    }\n}\n\nandroid {/' app/build.gradle.kts
+            # التأكد من أن Kotlin يستخدم نفس الإصدار
             sed -i 's/jvmTarget = "1\.8"/jvmTarget = "17"/g' app/build.gradle.kts
-            if ! grep -q "kotlinOptions" app/build.gradle.kts; then
-              sed -i 's/compileOptions {/kotlinOptions { jvmTarget = "17" }\n    compileOptions {/' app/build.gradle.kts
-            fi
           elif [ -f "app/build.gradle" ]; then
-            sed -i 's/JavaVersion\.VERSION_1_8/JavaVersion.VERSION_17/g' app/build.gradle
+            sed -i '0,/^android {/s//java {\n    toolchain {\n        languageVersion = JavaLanguageVersion.of(17)\n    }\n}\n\nandroid {/' app/build.gradle
             sed -i 's/jvmTarget = "1\.8"/jvmTarget = "17"/g' app/build.gradle
           fi
 
