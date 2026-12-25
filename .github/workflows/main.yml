@@ -61,6 +61,7 @@ jobs:
           cat > "$TARGET_DIR/AndroidManifest.xml" << 'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:tools="http://schemas.android.com/tools"
               package="com.custom.emulator">
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
@@ -68,7 +69,8 @@ jobs:
               <application
                   android:allowBackup="true"
                   android:label="Custom QEMU Emulator"
-                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  android:theme="@android:style/Theme.Material.NoActionBar"
+                  tools:replace="android:theme">
                   <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
@@ -147,19 +149,14 @@ jobs:
             fi
           fi
 
-      # الخطوة الجديدة: حذف android.enableBuildCache من gradle.properties
       - name: 9.3 حذف خاصية android.enableBuildCache القديمة
         working-directory: limbo-engine
         run: |
-          # حذف من gradle.properties في جذر المشروع
           if [ -f "gradle.properties" ]; then
             sed -i '/android.enableBuildCache/d' gradle.properties
             echo "تم حذف android.enableBuildCache من gradle.properties"
           fi
-          
-          # حذف من أي gradle.properties في المجلدات الفرعية أيضاً
           find . -name "gradle.properties" -type f -exec sed -i '/android.enableBuildCache/d' {} \;
-          
           echo "تم حذف الخاصية من جميع الملفات"
 
       - name: 9.5 توليد Gradle Wrapper تلقائياً
