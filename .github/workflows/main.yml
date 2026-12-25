@@ -15,11 +15,11 @@ jobs:
           repository: xis3794/limbo
           path: limbo-engine
 
-      - name: 2. Setup Java 17
+      - name: 2. Setup Java 11
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '11'
 
       - name: 3. Setup Android SDK
         uses: android-actions/setup-android@v4
