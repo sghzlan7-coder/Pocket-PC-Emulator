@@ -18,7 +18,6 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      # الإصلاح الأساسي: تحديد platform-tools فقط لتجنب حزمة tools المحذوفة
       - name: إعداد Android SDK
         uses: android-actions/setup-android@v4
         with:
@@ -26,6 +25,12 @@ jobs:
 
       - name: تثبيت حزم Android SDK المطلوبة
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      # إضافة Gradle مسبقاً لتوليد gradlew إذا لم يكن موجوداً
+      - name: إعداد Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
 
       - name: البحث عن ملف ZIP المرفوع
         id: find_zip
@@ -54,8 +59,18 @@ jobs:
           echo "project_dir=$PROJECT_DIR" >> $GITHUB_ENV
           echo "مجلد المشروع: $PROJECT_DIR"
 
-      - name: منح صلاحية التنفيذ لـ gradlew
-        run: chmod +x "${{ env.project_dir }}/gradlew"
+      # توليد gradlew إذا لم يكن موجوداً، أو إصلاحه إذا كان بنظام ويندوز
+      - name: توليد أو إصلاح Gradle Wrapper
+        working-directory: ${{ env.project_dir }}
+        run: |
+          if [ ! -f "gradlew" ]; then
+            echo "ملف gradlew غير موجود، جاري توليده..."
+            gradle wrapper
+          else
+            echo "ملف gradlew موجود، جاري إصلاح نهايات الأسطر..."
+            sed -i 's/\r$//' gradlew
+          fi
+          chmod +x gradlew
 
       - name: بناء ملف APK (إصدار Debug)
         working-directory: ${{ env.project_dir }}
