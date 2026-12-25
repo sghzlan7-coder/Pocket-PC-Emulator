@@ -1,4 +1,4 @@
-name: بناء محاكي PocketPC مع دمج مكتبات QEMU
+name: بناء محاكي QEMU بواجهة مخصصة
 
 on:
   push:
@@ -9,8 +9,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: سحب الكود من المستودع
+      - name: سحب كود المحرك من Limbo
         uses: actions/checkout@v4
+        with:
+          repository: xis3794/limbo
+          path: limbo-engine
 
       - name: إعداد Java 17
         uses: actions/setup-java@v4
@@ -23,7 +26,7 @@ jobs:
         with:
           packages: 'platform-tools'
 
-      - name: تثبيت حزم Android SDK المطلوبة
+      - name: تثبيت حزم Android SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: إعداد Gradle 8.9
@@ -31,169 +34,49 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: البحث عن ملف ZIP المرفوع
-        id: find_zip
-        run: |
-          ZIP_FILE=$(ls *.zip 2>/dev/null | head -n 1)
-          if [ -z "$ZIP_FILE" ]; then
-            echo "خطأ: لم يتم العثور على ملف ZIP في جذر المستودع"
-            exit 1
-          fi
-          echo "zip_file=$ZIP_FILE" >> $GITHUB_ENV
-
-      - name: استخراج أرشيف المشروع
-        run: |
-          mkdir -p extracted
-          unzip -q "${{ env.zip_file }}" -d extracted
-
-      - name: تحديد موقع مشروع أندرويد
-        id: find_project
-        run: |
-          PROJECT_DIR=$(dirname "$(find extracted -name 'settings.gradle' -o -name 'settings.gradle.kts' | head -n 1)")
-          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "." ]; then
-            echo "خطأ: لم يتم العثور على مشروع أندرويد"
-            exit 1
-          fi
-          echo "project_dir=$PROJECT_DIR" >> $GITHUB_ENV
-
-      - name: إصلاح توافق Java و Kotlin تلقائياً
-        working-directory: ${{ env.project_dir }}
-        run: |
-          if [ -f "app/build.gradle.kts" ]; then
-            sed -i '0,/^android {/s//java {\n    toolchain {\n        languageVersion = JavaLanguageVersion.of(17)\n    }\n}\n\nandroid {/' app/build.gradle.kts
-            sed -i 's/jvmTarget = "1\.8"/jvmTarget = "17"/g' app/build.gradle.kts
-          elif [ -f "app/build.gradle" ]; then
-            sed -i '0,/^android {/s//java {\n    toolchain {\n        languageVersion = JavaLanguageVersion.of(17)\n    }\n}\n\nandroid {/' app/build.gradle
-            sed -i 's/jvmTarget = "1\.8"/jvmTarget = "17"/g' app/build.gradle
-          fi
-
       - name: تنزيل مكتبات QEMU الجاهزة
         run: |
           mkdir -p qemu_libs
-          echo "جاري تنزيل حزمة QEMU 11.1.2..."
           curl -L -o qemu_libs/qemu-11.1.2-arm64-v8a.tar.xz \
             "https://github.com/xis3794/limbo-qemu/releases/download/qemu-11.1.2/qemu-11.1.2-arm64-v8a.tar.xz"
-          echo "جاري فك الضغط..."
           tar -xJf qemu_libs/qemu-11.1.2-arm64-v8a.tar.xz -C qemu_libs/
           ls -la qemu_libs/lib/
 
-      - name: دمج مكتبات QEMU في jniLibs
-        working-directory: ${{ env.project_dir }}
+      - name: دمج مكتبات QEMU في المحرك
+        working-directory: limbo-engine
         run: |
-          mkdir -p app/src/main/jniLibs/arm64-v8a
-          cp ../../qemu_libs/lib/*.so app/src/main/jniLibs/arm64-v8a/
-          ls -la app/src/main/jniLibs/arm64-v8a/
-
-      # تعديل آمن باستخدام Python بدلاً من sed
-      - name: إضافة تحميل المكتبات إلى الكلاس الرئيسي تلقائياً
-        working-directory: ${{ env.project_dir }}
-        run: |
-          python3 << 'PYEOF'
-          import os, re
-
-          main_activity = None
-          for root, dirs, files in os.walk("app/src/main/java"):
-              for f in files:
-                  if f == "MainActivity.java" or f == "MainActivity.kt":
-                      main_activity = os.path.join(root, f)
-                      break
-              if main_activity:
-                  break
-
-          if not main_activity:
-              print("تحذير: لم يتم العثور على MainActivity")
-              exit(0)
-
-          print(f"تم العثور على: {main_activity}")
-
-          with open(main_activity, "r", encoding="utf-8") as f:
-              content = f.read()
-
-          if "loadLibrary" in content and "qemu-system-x86_64" in content:
-              print("المكتبات محملة مسبقاً، تخطي التعديل")
-              exit(0)
-
-          libs = ["pcre2-8", "intl", "glib-2.0", "qemu-system-x86_64"]
-
-          if main_activity.endswith(".kt"):
-              load_block = "\n    companion object {\n        init {\n"
-              for lib in libs:
-                  load_block += f'            System.loadLibrary("{lib}")\n'
-              load_block += "        }\n    }\n"
-
-              # إدراج بعد سطر class MainActivity ... {
-              pattern = r"(class\s+MainActivity[^{]*\{)"
-              replacement = r"\1" + load_block
-              new_content = re.sub(pattern, replacement, content, count=1)
-          else:
-              load_block = "\n    static {\n"
-              for lib in libs:
-                  load_block += f'        System.loadLibrary("{lib}");\n'
-              load_block += "    }\n"
-
-              pattern = r"(class\s+MainActivity[^{]*\{)"
-              replacement = r"\1" + load_block
-              new_content = re.sub(pattern, replacement, content, count=1)
-
-          if new_content == content:
-              print("تحذير: لم يتم العثور على نمط class MainActivity، قد يكون التنسيق مختلفاً")
-              exit(1)
-
-          with open(main_activity, "w", encoding="utf-8") as f:
-              f.write(new_content)
-
-          print("تمت إضافة تحميل المكتبات بنجاح")
-          PYEOF
-
-      - name: إضافة useLegacyPackaging إلى build.gradle
-        working-directory: ${{ env.project_dir }}
-        run: |
-          if [ -f "app/build.gradle.kts" ]; then
-            sed -i 's/android {/android {\n    packagingOptions {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }/' app/build.gradle.kts
-          elif [ -f "app/build.gradle" ]; then
-            sed -i 's/android {/android {\n    packagingOptions {\n        jniLibs {\n            useLegacyPackaging = true\n        }\n    }/' app/build.gradle
+          mkdir -p limbo-android-lib/src/main/jniLibs/arm64-v8a
+          cp ../qemu_libs/lib/*.so limbo-android-lib/src/main/jniLibs/arm64-v8a/
+          if [ -d "limbo-android-x86" ]; then
+            mkdir -p limbo-android-x86/src/main/jniLibs/arm64-v8a
+            cp ../qemu_libs/lib/*.so limbo-android-x86/src/main/jniLibs/arm64-v8a/
           fi
 
-      - name: توليد أو إصلاح Gradle Wrapper
-        working-directory: ${{ env.project_dir }}
+      # إذا كنت تريد استبدال الواجهة بواجهتك، ضع ملفاتك في مجلد custom_ui في مستودعك
+      - name: استبدال الواجهة بواجهتك المخصصة (اختياري)
+        working-directory: limbo-engine
         run: |
-          if [ ! -f "gradlew" ]; then
-            gradle wrapper
+          if [ -d "../custom_ui" ]; then
+            cp -r ../custom_ui/* limbo-android-x86/src/main/
+            echo "تم استبدال الواجهة"
           else
-            sed -i 's/\r$//' gradlew
+            echo "لم يتم العثور على مجلد custom_ui، سيتم استخدام واجهة Limbo الافتراضية"
           fi
-          chmod +x gradlew
 
-      - name: بناء ملف APK (Debug)
-        working-directory: ${{ env.project_dir }}
-        run: ./gradlew assembleDebug --no-daemon
+      - name: بناء APK (Debug)
+        working-directory: limbo-engine
+        run: |
+          ./gradlew :limbo-android-x86:assembleDebug --no-daemon
 
-      - name: جمع ملف APK والتقارير
+      - name: جمع APK
         run: |
           mkdir -p output
-          find "${{ env.project_dir }}" -name "*.apk" -path "*/debug/*" -exec cp {} output/ \;
-          if [ -z "$(ls -A output)" ]; then
-            echo "خطأ: لم يتم العثور على APK بعد البناء"
-            exit 1
-          fi
+          find limbo-engine -name "*.apk" -path "*/debug/*" -exec cp {} output/ \;
           ls -la output/
 
-      - name: ضغط الملفات في ZIP
-        run: |
-          cd output
-          zip -r ../PocketPCEmulator_Debug_APK.zip .
-          cd ..
-
-      - name: رفع ملف APK
+      - name: رفع APK
         uses: actions/upload-artifact@v4
         with:
-          name: debug-apk
+          name: custom-emulator-debug-apk
           path: output/*.apk
-          if-no-files-found: error
-
-      - name: رفع الملف المضغوط ZIP
-        uses: actions/upload-artifact@v4
-        with:
-          name: debug-apk-zip
-          path: PocketPCEmulator_Debug_APK.zip
           if-no-files-found: error
