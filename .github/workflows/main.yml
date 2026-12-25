@@ -87,31 +87,18 @@ jobs:
       - name: إضافة تحميل المكتبات إلى الكلاس الرئيسي تلقائياً
         working-directory: ${{ env.project_dir }}
         run: |
-          MAIN_ACTIVITY=""
-          for f in $(find app/src/main/java -name "MainActivity.java" -o -name "MainActivity.kt" 2>/dev/null); do
-            if [ -f "$f" ]; then
-              MAIN_ACTIVITY="$f"
-              break
-            fi
-          done
-
+          MAIN_ACTIVITY=$(find app/src/main/java -name "MainActivity.java" -o -name "MainActivity.kt" 2>/dev/null | head -n 1)
           if [ -n "$MAIN_ACTIVITY" ]; then
             echo "تم العثور على MainActivity: $MAIN_ACTIVITY"
             if [[ "$MAIN_ACTIVITY" == *.kt ]]; then
-              # Kotlin
-              if ! grep -q "loadLibrary(\"qemu-system-x86_64\")" "$MAIN_ACTIVITY"; then
+              if ! grep -q 'loadLibrary("qemu-system-x86_64")' "$MAIN_ACTIVITY"; then
                 sed -i 's/class MainActivity/class MainActivity {\n    companion object {\n        init {\n            System.loadLibrary("pcre2-8")\n            System.loadLibrary("intl")\n            System.loadLibrary("glib-2.0")\n            System.loadLibrary("qemu-system-x86_64")\n        }\n    }\n/' "$MAIN_ACTIVITY"
-                echo "تمت إضافة تحميل المكتبات إلى MainActivity.kt"
               fi
             else
-              # Java
-              if ! grep -q "loadLibrary(\"qemu-system-x86_64\")" "$MAIN_ACTIVITY"; then
+              if ! grep -q 'loadLibrary("qemu-system-x86_64")' "$MAIN_ACTIVITY"; then
                 sed -i 's/class MainActivity/class MainActivity {\n    static {\n        System.loadLibrary("pcre2-8");\n        System.loadLibrary("intl");\n        System.loadLibrary("glib-2.0");\n        System.loadLibrary("qemu-system-x86_64");\n    }\n/' "$MAIN_ACTIVITY"
-                echo "تمت إضافة تحميل المكتبات إلى MainActivity.java"
               fi
             fi
-          else
-            echo "تحذير: لم يتم العثور على MainActivity، سيتم تخطي التحميل التلقائي."
           fi
 
       - name: إضافة useLegacyPackaging إلى build.gradle
