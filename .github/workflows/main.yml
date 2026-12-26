@@ -31,10 +31,10 @@ jobs:
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager "platform-tools" "platforms;android-30" "build-tools;30.0.3"
 
-      - name: 5. Setup Gradle 6.9.4
+      - name: 5. Setup Gradle 7.4.2
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '6.9.4'
+          gradle-version: '7.4.2'
 
       - name: 6. Download QEMU Libraries
         run: |
@@ -134,7 +134,7 @@ jobs:
         working-directory: limbo-engine
         run: |
           if [ ! -f ./gradlew ]; then
-            gradle wrapper --gradle-version 6.9.4
+            gradle wrapper --gradle-version 7.4.2
           fi
           chmod +x ./gradlew
 
